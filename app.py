@@ -1,8 +1,6 @@
 import streamlit as st
 
-from rate_analysis.pages.rate_import_page import (
-    render_rate_import_page,
-)
+from rate_analysis.app_shell import run_application
 
 
 st.set_page_config(
@@ -16,7 +14,7 @@ def main() -> None:
     """
     Start the Rate Analysis Tool.
     """
-    render_rate_import_page()
+    run_application()
 
 
 if __name__ == "__main__":
