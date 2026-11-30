@@ -7,6 +7,7 @@ import pandas as pd
 from rate_analysis.constants import REQUIRED_COLUMNS
 from rate_analysis.file_reader import read_rate_file
 from rate_analysis.import_result import RateImportResult
+from rate_analysis.models.rate_card import RateCard
 from rate_analysis.validation import validate_rate_data
 from rate_analysis.validation_summary import (
     build_validation_summary,
@@ -15,23 +16,31 @@ from rate_analysis.validation_summary import (
 
 def import_rate_file(
     uploaded_file: Any,
+    rate_card: RateCard,
 ) -> RateImportResult:
     """
     Read, structurally validate, normalize, and validate one
     uploaded carrier-rate file.
 
-    This service contains no Streamlit calls. It can therefore be
-    reused by tests, command-line tools, or another user interface.
-    """
-    source_data = _read_uploaded_file(uploaded_file)
+    The rate-card metadata is preserved with the completed result.
 
-    if isinstance(source_data, RateImportResult):
-        return source_data
+    This service contains no Streamlit calls.
+    """
+    read_result = _read_uploaded_file(
+        uploaded_file=uploaded_file,
+        rate_card=rate_card,
+    )
+
+    if isinstance(read_result, RateImportResult):
+        return read_result
+
+    source_data = read_result
 
     structural_errors = _validate_file_structure(source_data)
 
     if structural_errors:
         return RateImportResult(
+            rate_card=rate_card,
             source_data=source_data,
             errors=structural_errors,
             detected_columns=[
@@ -51,6 +60,7 @@ def import_rate_file(
     )
 
     return RateImportResult(
+        rate_card=rate_card,
         source_data=source_data,
         normalized_data=normalized_data,
         valid_rates=valid_rates,
@@ -65,6 +75,7 @@ def import_rate_file(
 
 def _read_uploaded_file(
     uploaded_file: Any,
+    rate_card: RateCard,
 ) -> pd.DataFrame | RateImportResult:
     """
     Read the uploaded file and convert expected exceptions into an
@@ -75,47 +86,52 @@ def _read_uploaded_file(
 
     except pd.errors.EmptyDataError:
         return RateImportResult(
+            rate_card=rate_card,
             errors=[
                 (
                     "The uploaded file is empty or does not contain "
                     "readable data."
                 )
-            ]
+            ],
         )
 
     except UnicodeDecodeError:
         return RateImportResult(
+            rate_card=rate_card,
             errors=[
                 (
                     "The CSV encoding could not be read. Save the "
                     "file as a UTF-8 CSV and upload it again."
                 )
-            ]
+            ],
         )
 
     except PermissionError:
         return RateImportResult(
+            rate_card=rate_card,
             errors=[
                 (
                     "The file could not be accessed. Close the file "
                     "in Excel and upload it again."
                 )
-            ]
+            ],
         )
 
     except ValueError as error:
         return RateImportResult(
-            errors=[str(error)]
+            rate_card=rate_card,
+            errors=[str(error)],
         )
 
     except Exception as error:
         return RateImportResult(
+            rate_card=rate_card,
             errors=[
                 (
                     "The carrier rate file could not be read. "
                     f"Details: {error}"
                 )
-            ]
+            ],
         )
 
 
@@ -125,7 +141,7 @@ def _validate_file_structure(
     """
     Validate file-level requirements before row validation.
 
-    Returns an empty list when the structure is valid.
+    Return an empty list when the structure is valid.
     """
     errors: list[str] = []
 

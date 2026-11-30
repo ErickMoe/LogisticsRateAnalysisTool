@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -15,6 +16,10 @@ from rate_analysis.display_formatting import (
     prepare_valid_rates_for_display,
 )
 from rate_analysis.import_result import RateImportResult
+from rate_analysis.models.rate_card import RateCard
+from rate_analysis.pages.rate_import_state import (
+    RateImportFormValues,
+)
 from rate_analysis.validation_summary import ValidationSummary
 
 
@@ -29,37 +34,119 @@ def render_page_header() -> None:
     )
 
 
-def render_file_uploader() -> Any:
+def render_import_form() -> tuple[
+    RateImportFormValues,
+    Any,
+    bool,
+]:
     """
-    Render and return the carrier-rate file uploader.
-    """
-    st.subheader("Carrier Rate File")
+    Render the complete rate-card import form.
 
-    uploaded_file = st.file_uploader(
-        label="Upload a carrier rate workbook",
-        type=SUPPORTED_FILE_TYPES,
-        help=(
-            "Supported formats: Excel .xlsx and comma-delimited .csv. "
-            "For Excel files, the first worksheet will be imported."
-        ),
+    Returns:
+        Metadata form values
+        Uploaded file
+        Whether the form was submitted
+    """
+    st.subheader("Rate Card Details")
+
+    with st.form(
+        key="rate_card_import_form",
+        clear_on_submit=False,
+    ):
+        metadata_columns = st.columns([2, 1])
+
+        with metadata_columns[0]:
+            rate_card_name = st.text_input(
+                label="Rate Card Name",
+                placeholder="Example: UPS OCT 2027",
+                help=(
+                    "Enter a descriptive name that identifies this "
+                    "complete set of carrier rates."
+                ),
+            )
+
+        with metadata_columns[1]:
+            effective_date = st.date_input(
+                label="Effective Date",
+                value=None,
+                help=(
+                    "Enter the date on which the imported rates "
+                    "become effective."
+                ),
+            )
+
+        st.subheader("Carrier Rate File")
+
+        uploaded_file = st.file_uploader(
+            label="Upload a carrier rate workbook",
+            type=SUPPORTED_FILE_TYPES,
+            help=(
+                "Supported formats: Excel .xlsx and "
+                "comma-delimited .csv. For Excel files, the first "
+                "worksheet will be imported."
+            ),
+        )
+
+        required_columns = ", ".join(REQUIRED_COLUMNS)
+
+        st.caption(
+            f"Required columns: {required_columns}"
+        )
+
+        submitted = st.form_submit_button(
+            label="Import and Validate Rate Card",
+            type="primary",
+        )
+
+    form_values = RateImportFormValues(
+        rate_card_name=rate_card_name,
+        effective_date=_normalize_date_input(effective_date),
     )
 
-    required_columns = ", ".join(REQUIRED_COLUMNS)
+    return form_values, uploaded_file, submitted
 
-    st.caption(
-        f"Required columns: {required_columns}"
-    )
 
-    return uploaded_file
+def _normalize_date_input(
+    value: Any,
+) -> date | None:
+    """
+    Normalize Streamlit's date input into one date or None.
+    """
+    if value is None:
+        return None
+
+    if isinstance(value, date):
+        return value
+
+    return None
+
+
+def render_form_errors(
+    errors: list[str],
+) -> None:
+    """
+    Render metadata-form validation errors.
+    """
+    st.error("Rate card details are incomplete.")
+
+    for error_message in errors:
+        st.write(f"- {error_message}")
+
+
+def render_missing_file_error() -> None:
+    """
+    Render the required-file validation message.
+    """
+    st.error("A carrier rate file is required.")
 
 
 def render_empty_state() -> None:
     """
-    Render the page before a file has been uploaded.
+    Render initial instructions before form submission.
     """
     st.info(
-        "Upload an XLSX or CSV carrier rate file "
-        "to begin validation."
+        "Enter the rate-card details, upload an XLSX or CSV file, "
+        "and select Import and Validate Rate Card."
     )
 
 
@@ -75,9 +162,91 @@ def render_import_errors(
         st.write(f"- {error_message}")
 
     if result.detected_columns:
-        with st.expander("Detected Columns", expanded=True):
+        with st.expander(
+            "Detected Columns",
+            expanded=True,
+        ):
             for column_name in result.detected_columns:
                 st.write(f"- {column_name}")
+
+
+def render_rate_card_summary(
+    rate_card: RateCard,
+    valid_rates: pd.DataFrame,
+) -> None:
+    """
+    Render identifying metadata and a high-level description of
+    the imported carrier rates.
+    """
+    st.subheader("Rate Card Summary")
+
+    carriers = _get_unique_display_values(
+        valid_rates,
+        "Carrier",
+    )
+
+    services = _get_unique_display_values(
+        valid_rates,
+        "Service",
+    )
+
+    zones = _get_unique_display_values(
+        valid_rates,
+        "Zone",
+    )
+
+    summary_columns = st.columns(2)
+
+    with summary_columns[0]:
+        st.markdown("**Rate Card Name**")
+        st.write(rate_card.name)
+
+        st.markdown("**Effective Date**")
+        st.write(rate_card.display_effective_date)
+
+    with summary_columns[1]:
+        st.markdown("**Carriers**")
+        st.write(
+            ", ".join(carriers)
+            if carriers
+            else "None"
+        )
+
+        st.markdown("**Services**")
+        st.write(
+            ", ".join(services)
+            if services
+            else "None"
+        )
+
+        st.markdown("**Zones**")
+        st.write(
+            ", ".join(zones)
+            if zones
+            else "None"
+        )
+
+
+def _get_unique_display_values(
+    dataframe: pd.DataFrame,
+    column_name: str,
+) -> list:
+    """
+    Return unique nonblank values sorted case-insensitively.
+    """
+    if dataframe.empty or column_name not in dataframe.columns:
+        return []
+
+    values = {
+        str(value).strip()
+        for value in dataframe[column_name].dropna()
+        if str(value).strip()
+    }
+
+    return sorted(
+        values,
+        key=str.casefold,
+    )
 
 
 def render_validation_status(
@@ -226,7 +395,8 @@ def _render_validation_issues_tab(
 
     else:
         filtered_issues = validation_issues.loc[
-            validation_issues["Severity"] == severity_filter
+            validation_issues["Severity"]
+            == severity_filter
         ].copy()
 
     st.caption(

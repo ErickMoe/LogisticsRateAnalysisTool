@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from rate_analysis.models.rate_card import RateCard
 from rate_analysis.validation_summary import ValidationSummary
 
 
@@ -19,6 +20,7 @@ class RateImportResult:
         A completed row-validation result
     """
 
+    rate_card: RateCard | None = None
     source_data: pd.DataFrame | None = None
     normalized_data: pd.DataFrame | None = None
     valid_rates: pd.DataFrame | None = None
@@ -30,11 +32,13 @@ class RateImportResult:
     @property
     def succeeded(self) -> bool:
         """
-        Return True when file processing reached row validation.
+        Return True when metadata and file processing both succeeded.
         """
         return (
-            not self.errors
+            self.rate_card is not None
+            and not self.errors
             and self.source_data is not None
+            and self.normalized_data is not None
             and self.valid_rates is not None
             and self.validation_issues is not None
             and self.summary is not None
