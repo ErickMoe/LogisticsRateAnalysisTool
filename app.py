@@ -1,5 +1,9 @@
 import streamlit as st
 
+from rate_analysis.pages.rate_import_page import (
+    render_rate_import_page,
+)
+
 
 st.set_page_config(
     page_title="Rate Analysis Tool",
@@ -8,13 +12,12 @@ st.set_page_config(
 )
 
 
-st.title("Rate Analysis Tool")
+def main() -> None:
+    """
+    Start the Rate Analysis Tool.
+    """
+    render_rate_import_page()
 
-st.write(
-    "Import carrier rates, analyze proposed increases, "
-    "and compare transportation costs."
-)
 
-st.info(
-    "The application is installed and running correctly."
-)
+if __name__ == "__main__":
+    main()
